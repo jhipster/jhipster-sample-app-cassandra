@@ -3,7 +3,7 @@ package io.github.jhipster.sample.service;
 import io.github.jhipster.sample.config.Constants;
 import io.github.jhipster.sample.domain.User;
 import io.github.jhipster.sample.repository.UserRepository;
-import io.github.jhipster.sample.security.AuthoritiesConstants;
+import io.github.jhipster.sample.security.JwtCredentialsValidator;
 import io.github.jhipster.sample.security.SecurityUtils;
 import io.github.jhipster.sample.service.dto.AdminUserDTO;
 import io.github.jhipster.sample.service.dto.UserDTO;
@@ -24,25 +24,16 @@ public class UserService {
 
     private static final Logger LOG = LoggerFactory.getLogger(UserService.class);
 
-    private final UserRepository userRepository;
+    protected final UserRepository userRepository;
 
-    private final PasswordEncoder passwordEncoder;
+    protected final PasswordEncoder passwordEncoder;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    protected final JwtCredentialsValidator credentialsValidator;
+
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtCredentialsValidator credentialsValidator) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-    }
-
-    public Optional<User> activateRegistration(String key) {
-        LOG.debug("Activating user for activation key {}", key);
-        return userRepository.findOneByActivationKey(key).map(user -> {
-            // activate given user for the registration key.
-            user.setActivated(true);
-            user.setActivationKey(null);
-            userRepository.save(user);
-            LOG.debug("Activated user: {}", user);
-            return user;
-        });
+        this.credentialsValidator = credentialsValidator;
     }
 
     public Optional<User> completePasswordReset(String newPassword, String key) {
@@ -55,6 +46,7 @@ public class UserService {
                 user.setResetKey(null);
                 user.setResetDate(null);
                 userRepository.save(user);
+                this.clearUserCaches(user);
                 return user;
             });
     }
@@ -67,63 +59,19 @@ public class UserService {
                 user.setResetKey(RandomUtil.generateResetKey());
                 user.setResetDate(Instant.now());
                 userRepository.save(user);
+                this.clearUserCaches(user);
                 return user;
             });
-    }
-
-    public User registerUser(AdminUserDTO userDTO, String password) {
-        userRepository.findOneByLogin(userDTO.getLogin().toLowerCase()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new UsernameAlreadyUsedException();
-            }
-        });
-        userRepository.findOneByEmailIgnoreCase(userDTO.getEmail()).ifPresent(existingUser -> {
-            boolean removed = removeNonActivatedUser(existingUser);
-            if (!removed) {
-                throw new EmailAlreadyUsedException();
-            }
-        });
-        User newUser = new User();
-        newUser.setId(UUID.randomUUID().toString());
-        String encryptedPassword = passwordEncoder.encode(password);
-        newUser.setLogin(userDTO.getLogin().toLowerCase());
-        // new user gets initially a generated password
-        newUser.setPassword(encryptedPassword);
-        newUser.setFirstName(userDTO.getFirstName());
-        newUser.setLastName(userDTO.getLastName());
-        if (userDTO.getEmail() != null) {
-            newUser.setEmail(userDTO.getEmail().toLowerCase());
-        }
-        newUser.setLangKey(userDTO.getLangKey());
-        // new user is not active
-        newUser.setActivated(false);
-        // new user gets registration key
-        newUser.setActivationKey(RandomUtil.generateActivationKey());
-        Set<String> authorities = new HashSet<>();
-        authorities.add(AuthoritiesConstants.USER);
-        newUser.setAuthorities(authorities);
-        userRepository.save(newUser);
-        LOG.debug("Created Information for User: {}", newUser);
-        return newUser;
-    }
-
-    private boolean removeNonActivatedUser(User existingUser) {
-        if (existingUser.isActivated()) {
-            return false;
-        }
-        userRepository.delete(existingUser);
-        return true;
     }
 
     public User createUser(AdminUserDTO userDTO) {
         User user = new User();
         user.setId(UUID.randomUUID().toString());
-        user.setLogin(userDTO.getLogin().toLowerCase());
+        user.setLogin(userDTO.getLogin().toLowerCase(Locale.ENGLISH));
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
         if (userDTO.getEmail() != null) {
-            user.setEmail(userDTO.getEmail().toLowerCase());
+            user.setEmail(userDTO.getEmail().toLowerCase(Locale.ENGLISH));
         }
         if (userDTO.getLangKey() == null) {
             user.setLangKey(Constants.DEFAULT_LANGUAGE); // default language
@@ -137,6 +85,7 @@ public class UserService {
         user.setActivated(true);
         user.setAuthorities(userDTO.getAuthorities());
         userRepository.save(user);
+        this.clearUserCaches(user);
         LOG.debug("Created Information for User: {}", user);
         return user;
     }
@@ -148,20 +97,21 @@ public class UserService {
      * @return updated user.
      */
     public Optional<AdminUserDTO> updateUser(AdminUserDTO userDTO) {
-        return Optional.of(userRepository.findById(userDTO.getId()))
-            .filter(Optional::isPresent)
-            .map(Optional::get)
+        return userRepository
+            .findById(userDTO.getId())
             .map(user -> {
-                user.setLogin(userDTO.getLogin().toLowerCase());
+                this.clearUserCaches(user);
+                user.setLogin(userDTO.getLogin().toLowerCase(Locale.ENGLISH));
                 user.setFirstName(userDTO.getFirstName());
                 user.setLastName(userDTO.getLastName());
                 if (userDTO.getEmail() != null) {
-                    user.setEmail(userDTO.getEmail().toLowerCase());
+                    user.setEmail(userDTO.getEmail().toLowerCase(Locale.ENGLISH));
                 }
                 user.setActivated(userDTO.isActivated());
                 user.setLangKey(userDTO.getLangKey());
                 user.setAuthorities(userDTO.getAuthorities());
                 userRepository.save(user);
+                this.clearUserCaches(user);
                 LOG.debug("Changed Information for User: {}", user);
                 return user;
             })
@@ -171,6 +121,7 @@ public class UserService {
     public void deleteUser(String login) {
         userRepository.findOneByLogin(login).ifPresent(user -> {
             userRepository.delete(user);
+            this.clearUserCaches(user);
             LOG.debug("Deleted User: {}", user);
         });
     }
@@ -190,10 +141,11 @@ public class UserService {
                 user.setFirstName(firstName);
                 user.setLastName(lastName);
                 if (email != null) {
-                    user.setEmail(email.toLowerCase());
+                    user.setEmail(email.toLowerCase(Locale.ENGLISH));
                 }
                 user.setLangKey(langKey);
                 userRepository.save(user);
+                this.clearUserCaches(user);
                 LOG.debug("Changed Information for User: {}", user);
             });
     }
@@ -209,6 +161,7 @@ public class UserService {
                 String encryptedPassword = passwordEncoder.encode(newPassword);
                 user.setPassword(encryptedPassword);
                 userRepository.save(user);
+                this.clearUserCaches(user);
                 LOG.debug("Changed password for User: {}", user);
             });
     }
@@ -232,5 +185,9 @@ public class UserService {
 
     public Optional<User> getUserWithAuthorities() {
         return SecurityUtils.getCurrentUserLogin().flatMap(userRepository::findOneByLogin);
+    }
+
+    protected void clearUserCaches(User user) {
+        credentialsValidator.evict(user.getLogin());
     }
 }

@@ -12,6 +12,7 @@ import io.github.jhipster.sample.security.AuthoritiesConstants;
 import io.github.jhipster.sample.service.UserService;
 import io.github.jhipster.sample.service.dto.AdminUserDTO;
 import io.github.jhipster.sample.service.mapper.UserMapper;
+import io.github.jhipster.sample.test.util.TestUtil;
 import java.util.*;
 import java.util.function.Consumer;
 import org.apache.commons.lang3.RandomStringUtils;
@@ -136,6 +137,30 @@ class UserResourceIT {
         assertThat(convertedUser.getLastName()).isEqualTo(DEFAULT_LASTNAME);
         assertThat(convertedUser.getEmail()).isEqualTo(DEFAULT_EMAIL);
         assertThat(convertedUser.getLangKey()).isEqualTo(DEFAULT_LANGKEY);
+    }
+
+    @Test
+    void createUserWithoutEmail() throws Exception {
+        int databaseSizeBeforeCreate = userRepository.findAll().size();
+
+        // Create the User without an email
+        AdminUserDTO userDTO = new AdminUserDTO();
+        userDTO.setLogin(DEFAULT_LOGIN);
+        userDTO.setFirstName(DEFAULT_FIRSTNAME);
+        userDTO.setLastName(DEFAULT_LASTNAME);
+        userDTO.setActivated(true);
+        userDTO.setLangKey(DEFAULT_LANGKEY);
+        userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
+
+        // An email is required, so this API call must fail, with the field error named by the translation keys of a user
+        restUserMockMvc
+            .perform(post("/api/admin/users").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(userDTO)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.fieldErrors.[0].objectName").value("userManagement"))
+            .andExpect(jsonPath("$.fieldErrors.[0].field").value("email"));
+
+        // Validate the User is not created
+        assertPersistedUsers(users -> assertThat(users).hasSize(databaseSizeBeforeCreate));
     }
 
     @Test
@@ -268,7 +293,11 @@ class UserResourceIT {
         userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
 
         restUserMockMvc
-            .perform(put("/api/admin/users").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(userDTO)))
+            .perform(
+                put("/api/admin/users/{login}", userDTO.getLogin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
             .andExpect(status().isOk());
 
         // Validate the User in the database
@@ -283,6 +312,43 @@ class UserResourceIT {
             assertThat(testUser.getLastName()).isEqualTo(UPDATED_LASTNAME);
             assertThat(testUser.getEmail()).isEqualTo(UPDATED_EMAIL);
             assertThat(testUser.getLangKey()).isEqualTo(UPDATED_LANGKEY);
+        });
+    }
+
+    @Test
+    void updateUserWithoutEmail() throws Exception {
+        // Initialize the database
+        userRepository.save(user);
+
+        // Update the user without an email
+        User updatedUser = userRepository.findById(user.getId()).orElseThrow();
+        AdminUserDTO userDTO = new AdminUserDTO();
+        userDTO.setId(updatedUser.getId());
+        userDTO.setLogin(updatedUser.getLogin());
+        userDTO.setFirstName(UPDATED_FIRSTNAME);
+        userDTO.setLastName(UPDATED_LASTNAME);
+        userDTO.setActivated(updatedUser.isActivated());
+        userDTO.setLangKey(UPDATED_LANGKEY);
+        userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
+
+        // An email is required, so this API call must fail
+        restUserMockMvc
+            .perform(
+                put("/api/admin/users/{login}", userDTO.getLogin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
+            .andExpect(status().isBadRequest());
+
+        // Validate the User was not updated
+        assertPersistedUsers(users -> {
+            User testUser = users
+                .stream()
+                .filter(usr -> usr.getId().equals(updatedUser.getId()))
+                .findFirst()
+                .orElseThrow();
+            assertThat(testUser.getFirstName()).isEqualTo(updatedUser.getFirstName());
+            assertThat(testUser.getEmail()).isEqualTo(updatedUser.getEmail());
         });
     }
 
@@ -306,7 +372,11 @@ class UserResourceIT {
         userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
 
         restUserMockMvc
-            .perform(put("/api/admin/users").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(userDTO)))
+            .perform(
+                put("/api/admin/users/{login}", userDTO.getLogin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
             .andExpect(status().isOk());
 
         // Validate the User in the database
@@ -323,6 +393,42 @@ class UserResourceIT {
             assertThat(testUser.getEmail()).isEqualTo(UPDATED_EMAIL);
             assertThat(testUser.getLangKey()).isEqualTo(UPDATED_LANGKEY);
         });
+    }
+
+    @Test
+    void updateUserWithAnotherLoginInTheUrl() throws Exception {
+        // Initialize the database
+        userRepository.save(user);
+
+        AdminUserDTO userDTO = new AdminUserDTO();
+        userDTO.setId(user.getId());
+        userDTO.setLogin(user.getLogin());
+        userDTO.setFirstName(UPDATED_FIRSTNAME);
+        userDTO.setLastName(user.getLastName());
+        userDTO.setEmail(user.getEmail());
+        userDTO.setActivated(user.isActivated());
+        userDTO.setLangKey(user.getLangKey());
+        userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
+
+        restUserMockMvc
+            .perform(
+                put("/api/admin/users/{login}", UPDATED_LOGIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
+            .andExpect(status().isBadRequest());
+
+        // Validate the User in the database
+        assertPersistedUsers(users ->
+            assertThat(
+                users
+                    .stream()
+                    .filter(usr -> usr.getId().equals(user.getId()))
+                    .findFirst()
+                    .orElseThrow()
+                    .getFirstName()
+            ).isEqualTo(DEFAULT_FIRSTNAME)
+        );
     }
 
     @Test
@@ -355,7 +461,11 @@ class UserResourceIT {
         userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
 
         restUserMockMvc
-            .perform(put("/api/admin/users").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(userDTO)))
+            .perform(
+                put("/api/admin/users/{login}", userDTO.getLogin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
             .andExpect(status().isBadRequest());
     }
 
@@ -389,7 +499,11 @@ class UserResourceIT {
         userDTO.setAuthorities(Set.of(AuthoritiesConstants.USER));
 
         restUserMockMvc
-            .perform(put("/api/admin/users").contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsBytes(userDTO)))
+            .perform(
+                put("/api/admin/users/{login}", userDTO.getLogin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(om.writeValueAsBytes(userDTO))
+            )
             .andExpect(status().isBadRequest());
     }
 

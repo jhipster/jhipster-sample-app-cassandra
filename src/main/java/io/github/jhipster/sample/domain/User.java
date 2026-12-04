@@ -40,6 +40,7 @@ public class User implements Serializable {
     @JsonIgnore
     @NotNull
     @Size(min = 60, max = 60)
+    @NotSortable
     private String password;
 
     @Size(max = 50)
@@ -51,7 +52,7 @@ public class User implements Serializable {
     private String lastName;
 
     @Email
-    @Size(min = 5, max = 254)
+    @Size(min = 5, max = 191)
     private String email;
 
     private boolean activated = false;
@@ -61,12 +62,15 @@ public class User implements Serializable {
 
     @Size(max = 20)
     @JsonIgnore
+    @NotSortable
     private String activationKey;
 
     @Size(max = 20)
     @JsonIgnore
+    @NotSortable
     private String resetKey;
 
+    @NotSortable
     private Instant resetDate = null;
 
     @JsonIgnore

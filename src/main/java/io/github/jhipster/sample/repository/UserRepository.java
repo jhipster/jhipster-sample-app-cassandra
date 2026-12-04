@@ -21,6 +21,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.boot.cassandra.autoconfigure.CassandraProperties;
@@ -177,7 +178,7 @@ public class UserRepository {
     }
 
     public Optional<User> findOneByEmailIgnoreCase(String email) {
-        BoundStatement stmt = findOneByEmailStmt.bind().setString("email", email.toLowerCase());
+        BoundStatement stmt = findOneByEmailStmt.bind().setString("email", email.toLowerCase(Locale.ENGLISH));
         return findOneFromIndex(stmt);
     }
 
@@ -207,7 +208,7 @@ public class UserRepository {
                 session.execute(deleteByLoginStmt.bind().setString("login", oldUser.getLogin()));
             }
             if (!StringUtils.isEmpty(oldUser.getEmail()) && !oldUser.getEmail().equalsIgnoreCase(user.getEmail())) {
-                session.execute(deleteByEmailStmt.bind().setString("email", oldUser.getEmail().toLowerCase()));
+                session.execute(deleteByEmailStmt.bind().setString("email", oldUser.getEmail().toLowerCase(Locale.ENGLISH)));
             }
         }
         BatchStatementBuilder batch = BatchStatement.builder(DefaultBatchType.LOGGED);
@@ -221,7 +222,9 @@ public class UserRepository {
             batch.addStatement(insertByResetKeyStmt.bind().setString("reset_key", user.getResetKey()).setString("id", user.getId()));
         }
         batch.addStatement(insertByLoginStmt.bind().setString("login", user.getLogin()).setString("id", user.getId()));
-        batch.addStatement(insertByEmailStmt.bind().setString("email", user.getEmail().toLowerCase()).setString("id", user.getId()));
+        batch.addStatement(
+            insertByEmailStmt.bind().setString("email", user.getEmail().toLowerCase(Locale.ENGLISH)).setString("id", user.getId())
+        );
         session.execute(batch.build());
         return user;
     }
@@ -236,7 +239,7 @@ public class UserRepository {
             batch.addStatement(deleteByResetKeyStmt.bind().setString("reset_key", user.getResetKey()));
         }
         batch.addStatement(deleteByLoginStmt.bind().setString("login", user.getLogin()));
-        batch.addStatement(deleteByEmailStmt.bind().setString("email", user.getEmail().toLowerCase()));
+        batch.addStatement(deleteByEmailStmt.bind().setString("email", user.getEmail().toLowerCase(Locale.ENGLISH)));
         session.execute(batch.build());
     }
 

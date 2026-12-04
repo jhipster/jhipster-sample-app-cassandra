@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @IntegrationTest
-public class CassandraKeyspaceIT {
+class CassandraKeyspaceIT {
 
     @Autowired
     private CqlSession session;

@@ -1,36 +1,54 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { ReactiveFormsModule } from '@angular/forms';
+import { FormField, FormRoot, TreeValidationResult } from '@angular/forms/signals';
 import { ActivatedRoute } from '@angular/router';
 
 import { FontAwesomeModule } from '@fortawesome/angular-fontawesome';
-import { Observable, finalize } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 
 import { LANGUAGES } from 'app/config';
 import { AlertError } from 'app/shared/alert';
+import { SelectOptionsDirective, ServerError, toSubmissionResult } from 'app/shared/form';
 import { Authority } from 'app/shared/jhipster/constants';
 import { FindLanguageFromKeyPipe, TranslateDirective } from 'app/shared/language';
 import { UserManagementService } from '../service/user-management.service';
 import { IUserManagement, NewUserManagement } from '../user-management.model';
 
-import { UserManagementFormGroup, UserManagementFormService } from './user-management-form.service';
+import { UserManagementFormService } from './user-management-form.service';
 
 @Component({
   selector: 'jhi-user-management-update',
   templateUrl: './user-management-update.html',
-  imports: [TranslateDirective, FindLanguageFromKeyPipe, FontAwesomeModule, AlertError, ReactiveFormsModule],
+  imports: [
+    TranslateDirective,
+    FindLanguageFromKeyPipe,
+    FontAwesomeModule,
+    AlertError,
+    FormField,
+    FormRoot,
+    SelectOptionsDirective,
+    ServerError,
+  ],
 })
 export class UserManagementUpdate implements OnInit {
-  readonly isSaving = signal(false);
   userManagement: IUserManagement | null = null;
-  langKeyValues = LANGUAGES;
-  authoritiesValues = Object.values(Authority);
+  readonly langKeyValues = LANGUAGES;
+  readonly authoritiesValues = Object.values(Authority);
 
-  protected userManagementService = inject(UserManagementService);
-  protected userManagementFormService = inject(UserManagementFormService);
-  protected activatedRoute = inject(ActivatedRoute);
+  private readonly userManagementService = inject(UserManagementService);
+  private readonly userManagementFormService = inject(UserManagementFormService);
+  private readonly activatedRoute = inject(ActivatedRoute);
 
   // eslint-disable-next-line @typescript-eslint/member-ordering
-  editForm: UserManagementFormGroup = this.userManagementFormService.createUserManagementFormGroup();
+  readonly userManagementModel = signal(this.userManagementFormService.createUserManagementFormModel());
+  // The properties showing the error of the server, which marks them invalid and leaves them out of the alert.
+  // eslint-disable-next-line @typescript-eslint/member-ordering
+  readonly serverErrorFields = ['login', 'firstName', 'lastName', 'email', 'activated', 'langKey', 'authorities'] as const;
+
+  // A submit marks the fields as touched and sends nothing while the form is invalid.
+  // eslint-disable-next-line @typescript-eslint/member-ordering
+  readonly editForm = this.userManagementFormService.createUserManagementForm(this.userManagementModel, {
+    submission: { action: () => this.save() },
+  });
 
   ngOnInit(): void {
     this.activatedRoute.data.subscribe(({ userManagement }) => {
@@ -45,37 +63,32 @@ export class UserManagementUpdate implements OnInit {
     globalThis.history.back();
   }
 
-  save(): void {
-    this.isSaving.set(true);
-    const userManagement = this.userManagementFormService.getUserManagement(this.editForm);
+  save(): Promise<TreeValidationResult> {
+    const userManagement = this.userManagementFormService.getUserManagement(this.userManagementModel(), this.userManagement);
     if (userManagement.id === null) {
-      this.subscribeToSaveResponse(this.userManagementService.create(userManagement as NewUserManagement));
-    } else {
-      this.subscribeToSaveResponse(this.userManagementService.update(userManagement as IUserManagement));
+      return this.subscribeToSaveResponse(this.userManagementService.create(userManagement as NewUserManagement));
     }
+    return this.subscribeToSaveResponse(this.userManagementService.update(userManagement as IUserManagement));
   }
 
-  protected subscribeToSaveResponse(result: Observable<IUserManagement | null>): void {
-    result.pipe(finalize(() => this.onSaveFinalize())).subscribe({
-      next: () => this.onSaveSuccess(),
-      error: () => this.onSaveError(),
-    });
+  private subscribeToSaveResponse(result: Observable<IUserManagement | null>): Promise<TreeValidationResult> {
+    return toSubmissionResult(
+      this.editForm,
+      this.serverErrorFields,
+      result.pipe(tap({ next: () => this.onSaveSuccess(), error: () => this.onSaveError() })),
+    );
   }
 
-  protected onSaveSuccess(): void {
+  private onSaveSuccess(): void {
     this.previousState();
   }
 
-  protected onSaveError(): void {
-    // Api for inheritance.
+  private onSaveError(): void {
+    // API for inheritance.
   }
 
-  protected onSaveFinalize(): void {
-    this.isSaving.set(false);
-  }
-
-  protected updateForm(userManagement: IUserManagement): void {
+  private updateForm(userManagement: IUserManagement): void {
     this.userManagement = userManagement;
-    this.userManagementFormService.resetForm(this.editForm, userManagement);
+    this.userManagementModel.set(this.userManagementFormService.createUserManagementFormModel(userManagement));
   }
 }
